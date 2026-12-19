@@ -4,11 +4,13 @@ Rate limiting utilities for magic link requests
 
 import logging
 from datetime import timedelta
+from datetime import timezone as dt_timezone
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import connection, models
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from .models import MagicLinkRequest
 
@@ -33,6 +35,30 @@ class MagicLinkRateLimiter:
         self.per_ip_limit = getattr(settings, "MAGIC_LINK_RATE_LIMIT_PER_IP", 10)
         self.window_seconds = getattr(settings, "MAGIC_LINK_RATE_LIMIT_WINDOW", 3600)
 
+    def _recent(self, column, value, window_start):
+        """How many successful requests match, and when the oldest was made.
+
+        On Aurora DSQL this is plain SQL: the live table's columns are uuid and
+        varchar, but the ORM sends the user key as a number and the IP as ``inet``,
+        which Postgres refuses ("uuid = numeric", "character varying = inet").
+        """
+        if column not in ("email", "ip_address"):
+            raise ValueError(column)
+        if _uuid_users():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT COUNT(*), MIN(requested_at) FROM mainwebsite_magiclinkrequest "
+                    f"WHERE {column} = %s AND requested_at >= %s AND success = %s",
+                    [str(value), window_start, True],
+                )
+                count, oldest = cursor.fetchone()
+                return count, oldest
+        rows = MagicLinkRequest.objects.filter(
+            **{column: value}, requested_at__gte=window_start, success=True
+        )
+        oldest = rows.order_by("requested_at").values_list("requested_at", flat=True)
+        return rows.count(), oldest.first()
+
     def is_rate_limited(self, user, ip_address):
         """
         Check if a user or IP address is rate limited.
@@ -47,60 +73,35 @@ class MagicLinkRateLimiter:
         current_time = timezone.now()
         window_start = current_time - timedelta(seconds=self.window_seconds)
 
-        # Check user-based rate limit
+        def retry_after(oldest):
+            if oldest is None:
+                return self.window_seconds
+            if isinstance(oldest, str):  # SQLite hands raw SQL timestamps back as text
+                oldest = parse_datetime(oldest)
+            if timezone.is_naive(oldest):
+                oldest = timezone.make_aware(oldest, dt_timezone.utc)
+            return self.window_seconds - int((current_time - oldest).total_seconds())
+
+        # Per user, counted by the address the link goes to. That avoids the user
+        # foreign key (see _uuid_users) and is what the limit is really about.
         if user:
-            # Counted by the address the link goes to, which avoids the user foreign
-            # key (see _uuid_users) and is what the limit is really about.
-            user_requests = MagicLinkRequest.objects.filter(
-                email=user.email, requested_at__gte=window_start, success=True
-            ).count()
-
-            if user_requests >= self.per_user_limit:
-                # Calculate retry after time based on oldest request in window
-                oldest = (
-                    MagicLinkRequest.objects.filter(
-                        email=user.email, requested_at__gte=window_start, success=True
-                    )
-                    .order_by("requested_at")
-                    .values_list("requested_at", flat=True)
-                    .first()
-                )
-
-                if oldest:
-                    retry_after = self.window_seconds - int(
-                        (current_time - oldest).total_seconds()
-                    )
-                    return (
-                        True,
-                        f"Too many magic link requests. Try again in {retry_after // 60} minutes.",
-                        retry_after,
-                    )
-
-        # Check IP-based rate limit
-        ip_requests = MagicLinkRequest.objects.filter(
-            ip_address=ip_address, requested_at__gte=window_start, success=True
-        ).count()
-
-        if ip_requests >= self.per_ip_limit:
-            # Calculate retry after time based on oldest request in window
-            oldest = (
-                MagicLinkRequest.objects.filter(
-                    ip_address=ip_address, requested_at__gte=window_start, success=True
-                )
-                .order_by("requested_at")
-                .values_list("requested_at", flat=True)
-                .first()
-            )
-
-            if oldest:
-                retry_after = self.window_seconds - int(
-                    (current_time - oldest).total_seconds()
-                )
+            count, oldest = self._recent("email", user.email, window_start)
+            if count >= self.per_user_limit:
+                wait = retry_after(oldest)
                 return (
                     True,
-                    f"Too many magic link requests from this IP. Try again in {retry_after // 60} minutes.",
-                    retry_after,
+                    f"Too many magic link requests. Try again in {wait // 60} minutes.",
+                    wait,
                 )
+
+        count, oldest = self._recent("ip_address", ip_address, window_start)
+        if count >= self.per_ip_limit:
+            wait = retry_after(oldest)
+            return (
+                True,
+                f"Too many magic link requests from this IP. Try again in {wait // 60} minutes.",
+                wait,
+            )
 
         return False, None, 0
 
