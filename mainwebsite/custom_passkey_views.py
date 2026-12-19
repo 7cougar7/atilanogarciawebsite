@@ -29,6 +29,7 @@ from mainwebsite.error_handling import (
     log_security_event,
     secure_json_error_response,
 )
+from mainwebsite.user_lookup import get_user_by_pk
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,7 @@ def custom_auth_complete(request):
         )
 
         key = Passkey.objects.get(credential_id=websafe_encode(cred.credential_id))
-        user = key.user
+        user = get_user_by_pk(key.user_id)  # key.user fails with Aurora's UUID ids
         username = user.username
         if is_account_locked(username=username, request=request):
             log_security_event(

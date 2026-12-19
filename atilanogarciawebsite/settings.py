@@ -51,6 +51,10 @@ ALLOWED_HOSTS = [
 # locked for everyone (no fallback password is baked into the repo).
 VAULT_PASSWORD = os.getenv("VAULT_PASSWORD", "")
 
+# Loads the signed-in user on each request in a way that works with Aurora DSQL's UUID
+# user ids (see mainwebsite/user_lookup.py).
+AUTHENTICATION_BACKENDS = ["mainwebsite.user_lookup.AuroraSafeModelBackend"]
+
 # Newsroom for the video factory (mainwebsite/newsroom.py). The Mac signs what it sends
 # with NEWSROOM_KEY; if unset, nothing is accepted. Owners get the controls and the
 # spend: superusers, plus any usernames listed here (comma separated).

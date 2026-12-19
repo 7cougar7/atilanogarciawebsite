@@ -37,6 +37,7 @@ from mainwebsite.rate_limiting import (
     magic_link_rate_limiter,
 )
 from mainwebsite.site_content import homepage_content_context
+from mainwebsite.user_lookup import get_user_by_pk
 
 from .forms import UsernameForm
 
@@ -401,7 +402,7 @@ class MagicLinkVerifyView(View):
 
         try:
             uid = force_str(urlsafe_base64_decode(uidb64))
-            user = User.objects.get(pk=uid)
+            user = get_user_by_pk(uid)  # works with Aurora's UUID ids
         except (TypeError, ValueError, OverflowError, User.DoesNotExist):
             user = None
             logger.warning(
