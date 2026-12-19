@@ -6,11 +6,21 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.models import User
+from django.db import connection, models
 from django.utils import timezone
 
 from .models import MagicLinkRequest
 
 logger = logging.getLogger(__name__)
+
+
+def _uuid_users():
+    """True on Aurora DSQL, where aurora_dsql_fixes makes User ids UUIDs. The
+    MagicLinkRequest.user foreign key still resolves to the original integer field
+    there, so any ORM lookup or insert through it turns the UUID into a 39-digit
+    number and Postgres refuses it ("operator does not exist: uuid = numeric")."""
+    return isinstance(User._meta.pk, models.UUIDField)
 
 
 class MagicLinkRateLimiter:
@@ -39,23 +49,26 @@ class MagicLinkRateLimiter:
 
         # Check user-based rate limit
         if user:
+            # Counted by the address the link goes to, which avoids the user foreign
+            # key (see _uuid_users) and is what the limit is really about.
             user_requests = MagicLinkRequest.objects.filter(
-                user=user, requested_at__gte=window_start, success=True
+                email=user.email, requested_at__gte=window_start, success=True
             ).count()
 
             if user_requests >= self.per_user_limit:
                 # Calculate retry after time based on oldest request in window
-                oldest_request = (
+                oldest = (
                     MagicLinkRequest.objects.filter(
-                        user=user, requested_at__gte=window_start, success=True
+                        email=user.email, requested_at__gte=window_start, success=True
                     )
                     .order_by("requested_at")
+                    .values_list("requested_at", flat=True)
                     .first()
                 )
 
-                if oldest_request:
+                if oldest:
                     retry_after = self.window_seconds - int(
-                        (current_time - oldest_request.requested_at).total_seconds()
+                        (current_time - oldest).total_seconds()
                     )
                     return (
                         True,
@@ -70,17 +83,18 @@ class MagicLinkRateLimiter:
 
         if ip_requests >= self.per_ip_limit:
             # Calculate retry after time based on oldest request in window
-            oldest_request = (
+            oldest = (
                 MagicLinkRequest.objects.filter(
                     ip_address=ip_address, requested_at__gte=window_start, success=True
                 )
                 .order_by("requested_at")
+                .values_list("requested_at", flat=True)
                 .first()
             )
 
-            if oldest_request:
+            if oldest:
                 retry_after = self.window_seconds - int(
-                    (current_time - oldest_request.requested_at).total_seconds()
+                    (current_time - oldest).total_seconds()
                 )
                 return (
                     True,
@@ -102,13 +116,31 @@ class MagicLinkRateLimiter:
             success: Whether the request was successful
         """
         try:
-            MagicLinkRequest.objects.create(
-                user=user,
-                email=email,
-                ip_address=ip_address,
-                user_agent=user_agent[:1000],  # Limit user agent length
-                success=success,
-            )
+            if _uuid_users():
+                # Aurora DSQL: write the UUID as it is. The id column defaults to
+                # gen_random_uuid() there.
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "INSERT INTO mainwebsite_magiclinkrequest "
+                        "(user_id, email, ip_address, user_agent, requested_at, success) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        [
+                            str(user.pk),
+                            email,
+                            ip_address,
+                            user_agent[:1000],
+                            timezone.now(),
+                            success,
+                        ],
+                    )
+            else:
+                MagicLinkRequest.objects.create(
+                    user=user,
+                    email=email,
+                    ip_address=ip_address,
+                    user_agent=user_agent[:1000],  # Limit user agent length
+                    success=success,
+                )
 
             logger.info(
                 f"Magic link request recorded: user={user.username if user else 'None'}, "
