@@ -51,6 +51,15 @@ ALLOWED_HOSTS = [
 # locked for everyone (no fallback password is baked into the repo).
 VAULT_PASSWORD = os.getenv("VAULT_PASSWORD", "")
 
+# Newsroom for the video factory (mainwebsite/newsroom.py). The Mac signs what it sends
+# with NEWSROOM_KEY; if unset, nothing is accepted. Owners get the controls and the
+# spend: superusers, plus any usernames listed here (comma separated).
+NEWSROOM_KEY = os.getenv("NEWSROOM_KEY", "")
+NEWSROOM_OWNERS = [
+    u.strip() for u in os.getenv("NEWSROOM_OWNERS", "").split(",") if u.strip()
+]
+NEWSROOM_DIR = os.getenv("NEWSROOM_DIR", "")
+
 # SEO and Analytics Configuration
 GOOGLE_ANALYTICS_ID = os.environ.get("GOOGLE_ANALYTICS_ID", "")
 GOOGLE_SITE_VERIFICATION = os.environ.get("GOOGLE_SITE_VERIFICATION", "")

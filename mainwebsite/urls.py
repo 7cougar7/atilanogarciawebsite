@@ -1,6 +1,13 @@
 from django.urls import path
 
-from mainwebsite import e2e_support, translator_calls, twilio_views, views, views_dnd
+from mainwebsite import (
+    e2e_support,
+    newsroom,
+    translator_calls,
+    twilio_views,
+    views,
+    views_dnd,
+)
 from mainwebsite.custom_passkey_views import (
     custom_auth_complete,
     dynamic_auth_begin,
@@ -66,6 +73,12 @@ urlpatterns = [
     path("intro/", views.intro, name="intro"),
     # Unlisted (not in nav or sitemap): hosts the GetSongBPM API backlink.
     path("cadence/", views.cadence, name="cadence"),
+    # The video factory's live newsroom. The API paths have no trailing slash so the
+    # Mac's signed POSTs are never redirected.
+    path("projects/video-factory/", newsroom.page, name="newsroom"),
+    path("projects/video-factory/state", newsroom.state, name="newsroom_state"),
+    path("projects/video-factory/ingest", newsroom.ingest, name="newsroom_ingest"),
+    path("projects/video-factory/command", newsroom.command, name="newsroom_command"),
     path("passkeys-register/", views.passkey_register, name="passkey_register"),
     # Custom Passkey URLs
     path(

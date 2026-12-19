@@ -30,6 +30,11 @@ PROJECTS = [
         "label": "Project 5: Exploration of Machine Learning",
         "url": "https://github.com/7cougar7/machine-learning-learning",
     },
+    {
+        "name": "Video Factory",
+        "label": "Project 6: An AI Newsroom That Makes Videos",
+        "url": "/projects/video-factory/",
+    },
 ]
 
 VIEW_MORE_URL = "https://github.com/7cougar7/machine-learning-learning"

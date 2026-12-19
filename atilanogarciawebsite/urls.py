@@ -63,6 +63,7 @@ def sitemap_xml(request):
     urls = [
         {"loc": "/", "priority": "1.0", "changefreq": "weekly"},
         {"loc": "/resume/", "priority": "0.9", "changefreq": "monthly"},
+        {"loc": "/projects/video-factory/", "priority": "0.8", "changefreq": "daily"},
         {"loc": "/translator/", "priority": "0.7", "changefreq": "monthly"},
         {"loc": "/url_shortener/", "priority": "0.6", "changefreq": "monthly"},
     ]
