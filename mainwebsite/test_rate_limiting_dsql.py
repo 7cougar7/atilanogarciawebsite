@@ -35,3 +35,17 @@ class MagicLinkLimiterOnAuroraTests(TestCase):
         self.assertGreater(retry, 0)
         for call in spy.call_args_list:
             self.assertNotIn("user", call.kwargs)
+
+    def test_on_aurora_both_limits_are_counted_in_plain_sql(self):
+        limiter = MagicLinkRateLimiter()
+        with mock.patch("mainwebsite.rate_limiting._uuid_users", return_value=True):
+            for _ in range(limiter.per_ip_limit):
+                limiter.record_request(self.user, "someone@example.com", "2605:a601::1")
+            with mock.patch.object(MagicLinkRequest.objects, "filter") as orm:
+                limited, reason, retry = limiter.is_rate_limited(None, "2605:a601::1")
+                ok, _, _ = limiter.is_rate_limited(self.user, "10.9.9.9")
+        orm.assert_not_called()  # the ORM would cast the IP to inet and fail there
+        self.assertTrue(limited)
+        self.assertIn("from this IP", reason)
+        self.assertGreater(retry, 0)
+        self.assertFalse(ok)
