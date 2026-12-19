@@ -85,6 +85,15 @@ This application implements enterprise-grade security controls to protect agains
 - **Django Security**: Follows Django security best practices
 - **NIST Framework**: Aligned with cybersecurity framework guidelines
 
+### Video factory newsroom
+
+`/projects/video-factory/` is a live 3D newsroom for the Almost Plausible video factory, which runs on Tilo's Mac. The Mac pushes signed snapshots to `/projects/video-factory/ingest`; the page polls `/projects/video-factory/state`. Everyone sees the newsroom. Owners (superusers, or usernames in `NEWSROOM_OWNERS`) signed in with a passkey also see the spend and get three controls: publish the queue, pause, resume. The Mac picks commands up on its next push and ignores any older than 2 minutes.
+
+- `NEWSROOM_KEY`: the shared signing key, the same as `data/newsroom.key` on the Mac. Unset means nothing is accepted.
+- `NEWSROOM_OWNERS`: optional, comma-separated usernames that count as owners besides superusers.
+- State lives in two small JSON files under `NEWSROOM_DIR` (default: the temp folder), not the database, so there is no migration. A restart loses nothing that matters: the Mac sends everything again within seconds.
+- The files in `mainwebsite/static/newsroom/` are built in the video-factory repo (`newsroom/build.ts`). Don't edit them here.
+
 ## Configuration
 
 This application is configured using environment variables. For local development, you can create a `.env` file in the project root.

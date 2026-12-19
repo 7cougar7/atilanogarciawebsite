@@ -46,5 +46,7 @@ class PasskeySessionMiddleware:
 
     def _update_passkey_timestamp(self, request):
         """Update the last activity timestamp for passkey authentication"""
+        if getattr(request, "newsroom_poll", False):
+            return  # background polling is not activity (see mainwebsite/newsroom.py)
         if request.session.get("passkey_authenticated"):
             request.session["passkey_last_activity"] = time.time()
