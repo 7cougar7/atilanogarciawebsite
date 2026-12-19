@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -38,6 +39,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 ACTIONS = ("publish-now", "pause", "resume")
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")  # how the factory names a video
 MAX_BODY = 512 * 1024  # a snapshot is a few tens of KB
 CLOCK_SKEW = 300  # seconds a signed request may be early or late
 COMMAND_TTL = 120  # the Mac ignores anything older, and so does this side
@@ -155,7 +157,7 @@ def state(request):
     if owner:
         mine = dict(snap.get("owner", {}))
         mine["commands"] = [
-            {k: c.get(k) for k in ("action", "at", "taken", "result")}
+            {k: c.get(k) for k in ("action", "slug", "at", "taken", "result")}
             for c in _read("commands.json", [])[-5:]
         ]
         out["mine"] = mine
@@ -213,9 +215,10 @@ def ingest(request):
         for c in commands:
             if not c.get("taken") and now - c["at"] <= COMMAND_TTL:
                 c["taken"] = now
-                give.append(
-                    {"id": c["id"], "action": c["action"], "age": round(now - c["at"])}
-                )
+                g = {"id": c["id"], "action": c["action"], "age": round(now - c["at"])}
+                if c.get("slug"):
+                    g["slug"] = c["slug"]
+                give.append(g)
         _write("commands.json", commands[-20:])
     return JsonResponse({"commands": give})
 
@@ -227,11 +230,30 @@ def command(request):
             {"error": "Sign in with your passkey to use the controls"}, status=403
         )
     try:
-        action = json.loads(request.body or b"{}").get("action")
+        body = json.loads(request.body or b"{}")
+        action, slug = body.get("action"), body.get("slug")
     except (ValueError, AttributeError):
-        action = None
+        action, slug = None, None
     if action not in ACTIONS:
         return JsonResponse({"error": "Not something the newsroom can do"}, status=400)
+    if slug is not None:
+        # Publishing one video: it must be one the Mac last said is waiting in Buffer.
+        # The Mac checks again before it does anything.
+        queue = (
+            (_read("snapshot.json", None) or {})
+            .get("open", {})
+            .get("board", {})
+            .get("queue", [])
+        )
+        if (
+            action != "publish-now"
+            or not isinstance(slug, str)
+            or not SLUG.fullmatch(slug)
+            or slug not in {q.get("slug") for q in queue if isinstance(q, dict)}
+        ):
+            return JsonResponse(
+                {"error": "That video is not waiting in Buffer"}, status=400
+            )
     now = time.time()
     with _locked():
         commands = _read("commands.json", [])
@@ -241,8 +263,9 @@ def command(request):
                 {"error": "Too many commands. Wait a few minutes"}, status=429
             )
         cid = uuid.uuid4().hex
-        commands.append(
-            {"id": cid, "action": action, "at": now, "by": request.user.get_username()}
-        )
+        c = {"id": cid, "action": action, "at": now, "by": request.user.get_username()}
+        if slug is not None:
+            c["slug"] = slug
+        commands.append(c)
         _write("commands.json", commands[-20:])
     return JsonResponse({"id": cid}, status=202)

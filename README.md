@@ -87,7 +87,7 @@ This application implements enterprise-grade security controls to protect agains
 
 ### Video factory newsroom
 
-`/projects/video-factory/` is a live 3D newsroom for the Almost Plausible video factory, which runs on Tilo's Mac. The Mac pushes signed snapshots to `/projects/video-factory/ingest`; the page polls `/projects/video-factory/state`. Everyone sees the newsroom. Owners (superusers, or usernames in `NEWSROOM_OWNERS`) signed in with a passkey also see the spend and get three controls: publish the queue, pause, resume. The Mac picks commands up on its next push and ignores any older than 2 minutes.
+`/projects/video-factory/` is a live 3D newsroom for the Almost Plausible video factory, which runs on Tilo's Mac. The Mac pushes signed snapshots to `/projects/video-factory/ingest`; the page polls `/projects/video-factory/state`. Everyone sees the newsroom. Owners (superusers, or usernames in `NEWSROOM_OWNERS`) signed in with a passkey also see the spend and get the controls: publish the queue, publish one waiting video (only one the Mac last reported as waiting), pause, resume. Everyone sees the TikTok numbers for each aired video. The Mac picks commands up on its next push and ignores any older than 2 minutes.
 
 - `NEWSROOM_KEY`: the shared signing key, the same as `data/newsroom.key` on the Mac. Unset means nothing is accepted.
 - `NEWSROOM_OWNERS`: optional, comma-separated usernames that count as owners besides superusers.

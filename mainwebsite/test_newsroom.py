@@ -189,6 +189,40 @@ class NewsroomTests(TestCase):
         result = c.get(self.state).json()["mine"]["commands"][-1]["result"]
         self.assertEqual(result, {"ok": True, "message": "Paused"})
 
+    def test_one_video_can_be_published_only_if_it_is_waiting(self):
+        self.push(
+            snapshot(
+                open={
+                    "state": {},
+                    "events": [],
+                    "board": {"queue": [{"slug": "tall-order"}]},
+                }
+            )
+        )
+        c = self.owner_client()
+
+        def ask(body):
+            return c.post(
+                self.command,
+                json.dumps(body),
+                content_type="application/json",
+                **self._csrf(c),
+            )
+
+        for bad in (
+            {"action": "publish-now", "slug": "gone-video"},
+            {"action": "publish-now", "slug": "../tall-order"},
+            {"action": "publish-now", "slug": ["tall-order"]},
+            {"action": "pause", "slug": "tall-order"},
+        ):
+            self.assertEqual(ask(bad).status_code, 400, bad)
+        cid = ask({"action": "publish-now", "slug": "tall-order"}).json()["id"]
+        given = self.push().json()["commands"]
+        self.assertEqual(
+            [(x["id"], x["action"], x["slug"]) for x in given],
+            [(cid, "publish-now", "tall-order")],
+        )
+
     def test_stale_commands_are_never_given(self):
         from mainwebsite import newsroom
 
