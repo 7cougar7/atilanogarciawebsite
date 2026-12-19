@@ -30,10 +30,16 @@
   <div id="about"><b>Almost Plausible</b> is made by a team of AI agents, start to finish. This is their newsroom, live: who is working, what they hand each other, and what goes out next.</div>
   <div class="card"><h3>On the desk</h3><div class="big" id="series">No series yet</div><div class="sub" id="premise"></div><div class="doing"><span class="who" id="who">Newsroom</span><span id="doing">Waiting</span></div></div>
   <div class="card"><h3>Critic's scores <span id="draft" style="margin-left:auto;color:#fff;letter-spacing:.08em"></span></h3><div class="scores" id="scores"></div></div>
-  <div class="card"><h3>Going out on Buffer</h3><div class="list" id="queue"></div><button id="pub" disabled>Nothing to publish</button><div id="pubNote"></div></div>
+  <div class="card"><h3>Going out on Buffer</h3><div class="list" id="queue"></div><div id="oneNote"></div><button id="pub" disabled>Nothing to publish</button><div id="pubNote"></div></div>
   <div class="card owner-only"><h3>Only you</h3><div class="list"><div class="row"><span class="k">Claude today</span><span class="v" id="ownerUsd">$0.00</span></div></div><button class="ctl" id="pause">Pause the factory</button><div class="list" id="problems" style="margin-top:10px"></div></div>
   <div class="card"><h3>In production</h3><div class="list" id="line"></div></div>
-  <div class="card"><h3>Aired</h3><div class="list" id="posted"></div></div>
+  <div class="card" id="tt"><h3>On TikTok <span class="when" id="ttWhen"></span></h3>
+    <div class="tiles"><div><b id="nViews">0</b><span>views</span></div><div><b id="nLikes">0</b><span>likes</span></div><div><b id="nComments">0</b><span>comments</span></div><div><b id="nShares">0</b><span>shares</span></div></div>
+    <svg id="spark" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true" style="display:none"></svg>
+    <div class="note" id="nWatched"></div>
+    <div class="list" id="posted"></div>
+    <button class="ctl" id="allStats" style="display:none">Every video's numbers</button>
+  </div>
   <div class="ui" id="site"><a href="{% url 'mainwebsite:homepage' %}">← Tilo Garcia</a>{% if not owner %}<a href="{% url 'mainwebsite:login' %}?next={{ request.path|urlencode }}">Sign in</a>{% endif %}</div>
 </div>
 
@@ -41,6 +47,15 @@
 <div class="ui" id="crawl"><div class="label">LATEST</div><div class="track" id="track"></div></div>
 <div class="ui" id="tags"></div>
 <div class="ui" id="help">F follow the work · O overview · R replay</div>
+<div class="ui" id="stats" role="dialog" aria-modal="true" aria-labelledby="sTitle" aria-hidden="true">
+  <div class="sheet">
+    <div class="top"><h2 id="sTitle">How the videos are doing</h2><button id="sClose" aria-label="Close">×</button></div>
+    <div class="totals" id="sTotals"></div>
+    <h3>Total views over time</h3><div class="chart" id="sChart"></div>
+    <div class="scroll"><table><thead><tr><th scope="col">Video</th><th scope="col">Aired</th><th scope="col">Views</th><th scope="col">Likes</th><th scope="col">Comments</th><th scope="col">Shares</th><th scope="col">Watched</th><th scope="col">Length</th><th scope="col">Critic</th></tr></thead><tbody id="sRows"></tbody></table></div>
+    <p class="note" id="sNote"></p>
+  </div>
+</div>
 <div class="ui" id="lost">Connecting to the newsroom</div>
 <script type="module" src="{% static 'newsroom/newsroom.js' %}"></script>
 </body>
