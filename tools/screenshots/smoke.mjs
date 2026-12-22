@@ -30,9 +30,19 @@ const problems = [];
   const body = JSON.stringify({
     boot: "ci",
     open: {
-      state: { active: "writer", doing: "Writing", paused: false },
+      state: {
+        active: "writer", doing: "Writing", paused: false, series: "Test series", draft: 1, render: null, renderSecs: null,
+        scores: { funny: 7, simple: 8, organic: 7, fresh: 8 }, usdToday: 0, day: null, headline: "Test headline", slug: null, restarts: 0,
+      },
       events: [],
-      board: { paused: false, series: null, queue: [], posted: [], line: [], onAir: null, publishing: null },
+      board: {
+        paused: false, publishing: null, onAir: null,
+        series: { title: "Test series", premise: "A test.", part: 1, of: 2 },
+        queue: [{ slug: "waiting-video", dueAt: new Date(Date.now() + 36e5).toISOString() }],
+        posted: [{ slug: "posted-video", at: new Date(Date.now() - 864e5).toISOString(), views: 120, reactions: 9, comments: 1, shares: 0 }],
+        numbers: { views: 120, reactions: 9, comments: 1, shares: 0, history: [] },
+        line: [],
+      },
     },
     owner: { usdToday: 0, cap: 5, problems: [] },
     acks: [],
@@ -75,10 +85,12 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   for (const path of [...PAGES, "/this-page-does-not-exist/"]) {
     const page = await context.newPage(), bad = [], outside = [];
     const own = (url) => url.startsWith(BASE);
-    page.on("pageerror", (e) => bad.push(`script error: ${e.message}`));
+    // Google Calendar runs its own scripts inside our page: only our own code is judged
+    const foreign = (text) => { const urls = String(text).match(/https?:\/\/[^\s)]+/g) ?? []; return urls.length > 0 && !urls.some(own); };
+    page.on("pageerror", (e) => (foreign(e.stack) ? outside : bad).push(`script error: ${e.message}`));
     page.on("console", (m) => {
       // Failed loads are judged below, where the address is known
-      if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) bad.push(`console: ${m.text()}`);
+      if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) (foreign(m.location().url) ? outside : bad).push(`console: ${m.text()}`);
     });
     page.on("response", (r) => {
       if (r.status() >= 400 && r.request().resourceType() !== "document") (own(r.url()) ? bad : outside).push(`${r.status()} ${r.url()}`);
@@ -91,11 +103,15 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     try {
       const r = await page.goto(BASE + path, { waitUntil: "load", timeout: 45000 });
       if (r.status() !== want) bad.push(`answered ${r.status()}, not ${want}`);
-      await page.waitForTimeout(path === NEWSROOM ? 8000 : 1200); // let the scripts start
+      await page.waitForTimeout(path === NEWSROOM ? 8000 : path === "/" ? 6000 : 1200); // let the scripts and the intro play
       const slug = path.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "home";
       const png = await page.screenshot({ path: resolve(OUT, `${slug}__${size}.png`), timeout: 60000 });
       if (path === NEWSROOM) {
         const n = await colours(page, await page.locator("#room").screenshot({ timeout: 60000 }));
+        console.log(`     3D room: ${n} colours`);
+        // The page catches its own errors and says so in this banner
+        if (await page.locator("#lost").isVisible()) bad.push(`the newsroom says: ${await page.locator("#lost").textContent()}`);
+        if (!/waiting video/i.test(await page.locator("#queue").textContent())) bad.push("the newsroom does not show the waiting video");
         if (n < 12) bad.push(`the 3D room looks blank (${n} colours)`);
       } else if (!png.length) bad.push("no picture");
     } catch (e) {

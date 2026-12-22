@@ -43,6 +43,8 @@ class SecurityHeadersTests(TestCase):
         csp = response["Content-Security-Policy"]
         self.assertIn("default-src 'self'", csp)
         self.assertIn("frame-ancestors 'none'", csp)
+        # The calendar page embeds Google Calendar, and nothing else may be framed
+        self.assertIn("frame-src 'self' https://calendar.google.com;", csp)
 
         # Check other security headers
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
