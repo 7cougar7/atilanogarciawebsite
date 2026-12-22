@@ -126,11 +126,14 @@ jobs:
           key: playwright-${{ matrix.engine }}-${{ hashFiles('tools/screenshots/package-lock.json') }}
       - name: Install Python packages, the frontend and the browser, side by side
         run: |
+          # Once took 7 minutes instead of 1: leave a download server that stalls, and try again
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99-checks > /dev/null
           (npm ci --prefer-offline --no-audit --no-fund && npm run build) > npm.log 2>&1 & NPM=$!
           (cd tools/screenshots && npm ci --prefer-offline --no-audit --no-fund && npx playwright install --with-deps ${{ matrix.engine }}) > browser.log 2>&1 & BROWSER=$!
           uv pip install -r requirements.txt
           wait $NPM || { cat npm.log; exit 1; }
           wait $BROWSER || { cat browser.log; exit 1; }
+          grep -E "^Fetched|downloaded to" browser.log || true # how long the downloads took
       # Production settings: this fails if a page names a static file that does not exist
       - run: python manage.py collectstatic --noinput --clear | tail -n 1
       - run: python manage.py migrate --noinput | tail -n 1
