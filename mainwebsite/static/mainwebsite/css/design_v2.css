@@ -746,6 +746,10 @@ body.v2-resume-page::before {
   cursor: pointer;
   transition: opacity 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
+/* A link styled as a button keeps the button's text color (.v2 a would win) */
+.v2 a.v2-btn:not(.v2-btn--ghost) {
+  color: var(--accent-ink);
+}
 .v2-btn:hover:not(:disabled) {
   opacity: 0.85;
 }
@@ -789,7 +793,7 @@ body.v2-resume-page::before {
 
 /* ---- 404 ---------------------------------------------------------------- */
 /* Faint construction grid behind the error page, centered on the nav like the rest. */
-body.v2-error::before {
+body.v2-error-page::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -811,6 +815,9 @@ body.v2-error::before {
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+.v2-error .v2-btn {
+  align-self: center;
 }
 .v2-error-code {
   margin: var(--space-1) 0 var(--space-2);

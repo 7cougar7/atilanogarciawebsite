@@ -29,6 +29,7 @@ class SecurityHeadersMiddleware(MiddlewareMixin):
             "img-src 'self' data: https:",
             "media-src 'self' https://content.atilanogarcia.com",
             "connect-src 'self'",
+            "frame-src 'self' https://calendar.google.com",  # the calendar page
             "frame-ancestors 'none'",
             "base-uri 'self'",
             "form-action 'self'",

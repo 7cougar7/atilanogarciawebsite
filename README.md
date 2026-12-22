@@ -204,6 +204,26 @@ node screenshot.mjs            # default pages, light + dark -> tools/screenshot
 node screenshot.mjs / /resume/ # specific paths
 ```
 
+### Browser tests
+
+Every pull request runs `.github/workflows/checks.yml`: code style, the Django tests, a
+check for new vulnerable packages, and Playwright tests in Chromium and in WebKit (Safari's
+engine), each at desktop and phone size. The Playwright tests are in
+`tools/screenshots/tests/`:
+
+- `pages.spec.mjs` opens every public page. Add new pages to its list.
+- `looks.spec.mjs` compares the pages that hold still with `tests/__screenshots__/`.
+
+If you changed a page on purpose, the comparison fails until you accept the new look.
+Download the pictures the failed run made, look at them, and commit them:
+
+```bash
+gh run download <run id> -p "new-screenshots-*" -D /tmp/new
+cp -r /tmp/new/*/* tools/screenshots/tests/__screenshots__/
+```
+
+Pictures made on a Mac or on Windows never match: fonts are drawn differently there.
+
 ## Contact
 
 - **Email:** tilogarcia1@gmail.com

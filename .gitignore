@@ -25,3 +25,8 @@ mainwebsite/static/dist/
 
 # Headless-browser screenshot output (tools/screenshots)
 tools/screenshots/out/
+
+# Database of the browser tests (settings_ci.py)
+ci.sqlite3
+tools/screenshots/playwright-report/
+tools/screenshots/test-results/

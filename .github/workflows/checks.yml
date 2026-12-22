@@ -1,0 +1,218 @@
+# Runs on every pull request, and again on primary after a merge.
+# Branch rules only need to require one check: "All checks passed".
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [primary]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # with pipefail, so a failure is never hidden behind a pipe
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.13.4" # the same as .python-version, which Render uses
+  NODE_VERSION: "20.18.1" # the same as deployment_scripts/build_server.sh
+
+jobs:
+  style:
+    name: Code style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false # nothing here is worth the time to restore
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-uv-${{ env.PYTHON_VERSION }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      # Only the files a change touches. The Django tests have their own job.
+      - name: Run pre-commit on the changed files
+        env:
+          SKIP: django-test,integration-tests
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
+        run: uvx pre-commit@4.3.0 run --show-diff-on-failure --from-ref "$BASE" --to-ref HEAD
+
+  django:
+    name: Django tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DEBUG: "true" # SQLite instead of the real database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # uv installs the same requirements.txt as pip, several times faster, and brings Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Make a throwaway secret key
+        run: echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Install Python packages and build the frontend, side by side
+        run: |
+          (npm ci --prefer-offline --no-audit --no-fund && npm run build) > npm.log 2>&1 & NPM=$!
+          uv pip install -r requirements.txt tblib
+          wait $NPM || { cat npm.log; exit 1; }
+      - run: python manage.py collectstatic --noinput --clear | tail -n 1
+      - run: python manage.py check
+      - name: Every model change has its migration
+        run: python manage.py makemigrations mainwebsite --check --dry-run
+      - run: python manage.py test mainwebsite --parallel 4
+      - run: python manage.py test mainwebsite.integration_tests
+
+  browser:
+    name: Browser tests (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # one browser failing says nothing about the other
+      matrix:
+        include:
+          - {name: chrome, engine: chromium}
+          - {name: safari, engine: webkit}
+    env:
+      DEBUG: "false"
+      DJANGO_SETTINGS_MODULE: atilanogarciawebsite.settings_ci
+      BASE_URL: https://localhost:8000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # uv installs the same requirements.txt as pip, several times faster, and brings Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/screenshots/package-lock.json
+      - name: Make throwaway keys and a certificate
+        run: |
+          echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "NEWSROOM_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2> /dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.engine }}-${{ hashFiles('tools/screenshots/package-lock.json') }}
+      - name: Install Python packages, the frontend and the browser, side by side
+        run: |
+          # Once took 7 minutes instead of 1: leave a download server that stalls, and try again
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99-checks > /dev/null
+          (npm ci --prefer-offline --no-audit --no-fund && npm run build) > npm.log 2>&1 & NPM=$!
+          (cd tools/screenshots && npm ci --prefer-offline --no-audit --no-fund && npx playwright install --with-deps ${{ matrix.engine }}) > browser.log 2>&1 & BROWSER=$!
+          uv pip install -r requirements.txt
+          wait $NPM || { cat npm.log; exit 1; }
+          wait $BROWSER || { cat browser.log; exit 1; }
+          grep -E "^Fetched|downloaded to" browser.log || true # how long the downloads took
+      # Production settings: this fails if a page names a static file that does not exist
+      - run: python manage.py collectstatic --noinput --clear | tail -n 1
+      - run: python manage.py migrate --noinput | tail -n 1
+      - name: Start the site the way Render does
+        env:
+          GUNICORN_CMD_ARGS: --workers 3 --certfile ${{ runner.temp }}/cert.pem --keyfile ${{ runner.temp }}/key.pem
+        run: |
+          bash deployment_scripts/start_server.sh > server.log 2>&1 &
+          curl --retry 60 --retry-delay 1 --retry-all-errors -kfsS -o /dev/null "$BASE_URL/robots.txt" 2> /dev/null
+      - name: Every page works and looks the same
+        working-directory: tools/screenshots
+        run: npx playwright test --project "${{ matrix.name }}-*"
+      - name: Register and sign in with a passkey
+        if: matrix.engine == 'chromium' && !cancelled() # only Chromium has a virtual passkey device
+        env:
+          DEBUG: "true"
+          E2E_TESTING: "1"
+          DJANGO_SETTINGS_MODULE: atilanogarciawebsite.settings
+          BASE_URL: http://localhost:8001
+        run: |
+          python manage.py migrate --noinput | tail -n 1
+          python manage.py runserver localhost:8001 --noreload > passkey-server.log 2>&1 &
+          curl --retry 60 --retry-delay 1 --retry-all-errors -fsS -o /dev/null "$BASE_URL/robots.txt" 2> /dev/null
+          node tools/screenshots/auth_e2e.mjs
+      - name: Show the server logs
+        if: failure()
+        run: tail -n 100 server.log passkey-server.log || true
+      # README, "Browser tests": how to accept a changed look
+      - name: Make the pictures as they would be now
+        if: failure()
+        working-directory: tools/screenshots
+        run: npx playwright test looks --project "${{ matrix.name }}-*" --update-snapshots=changed --retries 0 --reporter line --output "$RUNNER_TEMP/pictures" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: new-screenshots-${{ matrix.name }}
+          path: tools/screenshots/tests/__screenshots__/
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: report-${{ matrix.name }}
+          path: |
+            tools/screenshots/playwright-report/
+            tools/screenshots/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  dependencies:
+    name: No new vulnerable packages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Looks only at what the pull request adds, not at the problems already there
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  gate:
+    name: All checks passed
+    if: always()
+    needs: [style, django, browser, dependencies]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          STYLE: ${{ needs.style.result }}
+          DJANGO: ${{ needs.django.result }}
+          BROWSER: ${{ needs.browser.result }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "style=$STYLE django=$DJANGO browser=$BROWSER dependencies=$DEPENDENCIES"
+          [ "$STYLE" = success ] && [ "$DJANGO" = success ] && [ "$BROWSER" = success ]
+          # The dependency check only exists on pull requests
+          [ "$DEPENDENCIES" = success ] || { [ "$EVENT" != pull_request ] && [ "$DEPENDENCIES" = skipped ]; }
