@@ -19,7 +19,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL || "https://localhost:8000",
     ignoreHTTPSErrors: true, // the test server signs its own certificate
-    trace: "retain-on-failure",
+    trace: "on-first-retry", // recording every test slows them all down
     screenshot: "only-on-failure",
   },
   projects: [

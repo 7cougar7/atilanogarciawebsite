@@ -33,6 +33,8 @@ const colours = (page, png) => page.evaluate(async (data) => {
 
 for (const path of PAGES) test(`works: ${path}`, async ({ page, baseURL }) => {
   const { bad, outside } = watch(page, baseURL);
+  // Without a graphics card, every pixel of the 3D room costs time
+  if (path === NEWSROOM && page.viewportSize().width > 900) await page.setViewportSize({ width: 900, height: 560 });
   const r = await page.goto(path, { waitUntil: "load" });
   expect(r.status()).toBe(path.includes("does-not-exist") ? 404 : 200);
   if (path === NEWSROOM) {

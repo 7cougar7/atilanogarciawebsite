@@ -18,6 +18,7 @@ const look = async (page, path, name) => {
     for (const i of document.images) i.loading = "eager";
     await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
     await document.fonts.ready;
+    for (const i of document.images) if (/\.gif$/.test(i.src)) i.style.visibility = "hidden"; // never holds still
     // The footer shows this year: without this, every picture is wrong on January 1
     for (const f of document.querySelectorAll(".v2-foot-name")) f.textContent = f.textContent.replace(/\d{4}/, "2026");
   });
