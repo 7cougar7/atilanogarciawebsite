@@ -27,7 +27,8 @@ def auth_setup(request):
     if not e2e_enabled():
         return HttpResponseForbidden("E2E hooks are disabled")
     user, _ = User.objects.get_or_create(username=E2E_USERNAME)
-    user.backend = "django.contrib.auth.backends.ModelBackend"
+    # The site's own backend: a session from any other one is ignored
+    user.backend = settings.AUTHENTICATION_BACKENDS[0]
     login(request, user)
     request.session["magic_link_verified"] = True
     return JsonResponse({"ok": True, "username": E2E_USERNAME})

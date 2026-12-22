@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash # with pipefail, so a failure is never hidden behind a pipe
+
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -29,66 +33,81 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false # nothing here is worth the time to restore
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - run: pip install pre-commit==4.3.0
+          key: pre-commit-uv-${{ env.PYTHON_VERSION }}-${{ hashFiles('.pre-commit-config.yaml') }}
       # Only the files a change touches. The Django tests have their own job.
       - name: Run pre-commit on the changed files
         env:
           SKIP: django-test,integration-tests
           BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
-        run: pre-commit run --show-diff-on-failure --from-ref "$BASE" --to-ref HEAD
+        run: uvx pre-commit@4.3.0 run --show-diff-on-failure --from-ref "$BASE" --to-ref HEAD
 
   django:
     name: Django tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       DEBUG: "true" # SQLite instead of the real database
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # uv installs the same requirements.txt as pip, several times faster, and brings Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - name: Make a throwaway secret key
         run: echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-      - run: pip install -r requirements.txt
-      - run: npm ci && npm run build
-      - run: python manage.py collectstatic --noinput --clear
+      - name: Install Python packages and build the frontend, side by side
+        run: |
+          (npm ci --prefer-offline --no-audit --no-fund && npm run build) > npm.log 2>&1 & NPM=$!
+          uv pip install -r requirements.txt tblib
+          wait $NPM || { cat npm.log; exit 1; }
+      - run: python manage.py collectstatic --noinput --clear | tail -n 1
       - run: python manage.py check
       - name: Every model change has its migration
         run: python manage.py makemigrations mainwebsite --check --dry-run
-      - run: python manage.py test mainwebsite
+      - run: python manage.py test mainwebsite --parallel 4
       - run: python manage.py test mainwebsite.integration_tests
 
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # one browser failing says nothing about the other
+      matrix:
+        include:
+          - {name: chrome, engine: chromium}
+          - {name: safari, engine: webkit}
     env:
       DEBUG: "false"
       DJANGO_SETTINGS_MODULE: atilanogarciawebsite.settings_ci
-      BASE_URL: http://localhost:8000
+      BASE_URL: https://localhost:8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # uv installs the same requirements.txt as pip, several times faster, and brings Python
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -96,44 +115,68 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             tools/screenshots/package-lock.json
-      - name: Make throwaway keys
+      - name: Make throwaway keys and a certificate
         run: |
           echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "NEWSROOM_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-      - run: pip install -r requirements.txt
-      - run: npm ci && npm run build
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2> /dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.engine }}-${{ hashFiles('tools/screenshots/package-lock.json') }}
+      - name: Install Python packages, the frontend and the browser, side by side
+        run: |
+          (npm ci --prefer-offline --no-audit --no-fund && npm run build) > npm.log 2>&1 & NPM=$!
+          (cd tools/screenshots && npm ci --prefer-offline --no-audit --no-fund && npx playwright install --with-deps ${{ matrix.engine }}) > browser.log 2>&1 & BROWSER=$!
+          uv pip install -r requirements.txt
+          wait $NPM || { cat npm.log; exit 1; }
+          wait $BROWSER || { cat browser.log; exit 1; }
       # Production settings: this fails if a page names a static file that does not exist
-      - run: python manage.py collectstatic --noinput --clear
-      - run: python manage.py migrate --noinput
-      - name: Install the browser
-        working-directory: tools/screenshots
-        run: npm ci && npx playwright install --with-deps chromium
+      - run: python manage.py collectstatic --noinput --clear | tail -n 1
+      - run: python manage.py migrate --noinput | tail -n 1
       - name: Start the site the way Render does
+        env:
+          GUNICORN_CMD_ARGS: --workers 3 --certfile ${{ runner.temp }}/cert.pem --keyfile ${{ runner.temp }}/key.pem
         run: |
           bash deployment_scripts/start_server.sh > server.log 2>&1 &
-          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS -o /dev/null "$BASE_URL/robots.txt"
-      - name: Open every page on a desktop and a phone
-        run: node tools/screenshots/smoke.mjs
+          curl --retry 60 --retry-delay 1 --retry-all-errors -kfsS -o /dev/null "$BASE_URL/robots.txt" 2> /dev/null
+      - name: Every page works and looks the same
+        working-directory: tools/screenshots
+        run: npx playwright test --project "${{ matrix.name }}-*"
       - name: Register and sign in with a passkey
+        if: matrix.engine == 'chromium' && !cancelled() # only Chromium has a virtual passkey device
         env:
           DEBUG: "true"
           E2E_TESTING: "1"
           DJANGO_SETTINGS_MODULE: atilanogarciawebsite.settings
           BASE_URL: http://localhost:8001
         run: |
-          python manage.py migrate --noinput
+          python manage.py migrate --noinput | tail -n 1
           python manage.py runserver localhost:8001 --noreload > passkey-server.log 2>&1 &
-          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS -o /dev/null "$BASE_URL/robots.txt"
+          curl --retry 60 --retry-delay 1 --retry-all-errors -fsS -o /dev/null "$BASE_URL/robots.txt" 2> /dev/null
           node tools/screenshots/auth_e2e.mjs
       - name: Show the server logs
         if: failure()
-        run: tail -n 150 server.log passkey-server.log || true
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: tail -n 100 server.log passkey-server.log || true
+      # README, "Browser tests": how to accept a changed look
+      - name: Make the pictures as they would be now
+        if: failure()
+        working-directory: tools/screenshots
+        run: npx playwright test looks --project "${{ matrix.name }}-*" --update-snapshots=changed --retries 0 --reporter line --output "$RUNNER_TEMP/pictures" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
         with:
-          name: screenshots
-          path: tools/screenshots/out/
+          name: new-screenshots-${{ matrix.name }}
+          path: tools/screenshots/tests/__screenshots__/
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: report-${{ matrix.name }}
+          path: |
+            tools/screenshots/playwright-report/
+            tools/screenshots/test-results/
           retention-days: 14
           if-no-files-found: ignore
 

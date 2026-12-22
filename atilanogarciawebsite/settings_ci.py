@@ -1,8 +1,8 @@
 """
 Production settings for the browser tests in .github/workflows/checks.yml.
 
-Everything is as on the live site (hashed static files, security headers, real error
-pages), except for what cannot exist on a test machine: the Aurora database and HTTPS.
+Everything is as on the live site (HTTPS, secure cookies, hashed static files, security
+headers, real error pages) except the Aurora database.
 """
 
 import os
@@ -23,9 +23,3 @@ DATABASES = {
         "NAME": os.path.join(BASE_DIR, "ci.sqlite3"),
     }
 }
-
-# The test server speaks plain HTTP
-SECURE_SSL_REDIRECT = False
-SECURE_HSTS_SECONDS = 0
-SESSION_COOKIE_SECURE = False
-CSRF_COOKIE_SECURE = False

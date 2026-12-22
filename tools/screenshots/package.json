@@ -8,6 +8,7 @@
     "shoot": "node screenshot.mjs"
   },
   "dependencies": {
-    "playwright": "^1.49.1"
+    "@playwright/test": "1.66.1",
+    "playwright": "1.66.1"
   }
 }
