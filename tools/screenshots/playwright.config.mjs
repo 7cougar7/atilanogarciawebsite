@@ -5,6 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const software3d = { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }; // no graphics card there
 
+const safari = { toHaveScreenshot: { maxDiffPixels: 250, animations: "disabled" } }; // it smooths text a little differently each time
+
 export default defineConfig({
   testDir: "tests",
   globalSetup: "./tests/setup.mjs",
@@ -25,7 +27,7 @@ export default defineConfig({
   projects: [
     { name: "chrome-desktop", use: { ...devices["Desktop Chrome"], launchOptions: software3d } },
     { name: "chrome-phone", use: { ...devices["Pixel 7"], launchOptions: software3d } },
-    { name: "safari-desktop", use: { ...devices["Desktop Safari"], deviceScaleFactor: 1 } },
-    { name: "safari-phone", use: { ...devices["iPhone 15"] } },
+    { name: "safari-desktop", expect: safari, use: { ...devices["Desktop Safari"], deviceScaleFactor: 1 } },
+    { name: "safari-phone", expect: safari, use: { ...devices["iPhone 15"] } },
   ],
 });

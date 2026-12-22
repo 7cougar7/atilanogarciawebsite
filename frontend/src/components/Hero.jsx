@@ -65,13 +65,31 @@ export default function Hero(props = {}) {
   // Runs before paint (useLayoutEffect), so the estimate is never visible.
   const textRefs = useRef([]);
   const [widths, setWidths] = useState(() => words.map((w) => w.length * 95));
+  // Measured again once the web font is in: on a first visit the text is still in the
+  // fallback font here, whose widths leave the wrong gap between the words.
   useLayoutEffect(() => {
-    setWidths(
-      words.map((w, i) => {
-        const el = textRefs.current[i];
-        return el ? Math.ceil(el.getComputedTextLength()) : w.length * 95;
-      }),
-    );
+    let gone = false;
+    const measure = () => {
+      if (gone) return;
+      setWidths(
+        words.map((w, i) => {
+          const el = textRefs.current[i];
+          return el ? Math.ceil(el.getComputedTextLength()) : w.length * 95;
+        }),
+      );
+    };
+    measure();
+    const el = textRefs.current[0];
+    if (el && document.fonts) {
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
+      document.fonts
+        .load(`${fontWeight} ${fontSize} ${fontFamily}`, name)
+        .then(() => document.fonts.ready)
+        .then(measure, () => {}); // no web font: the first measurement stands
+    }
+    return () => {
+      gone = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name]);
 

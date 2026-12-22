@@ -46,7 +46,10 @@ if (setup.status() !== 200) {
 await page.goto(`${BASE}/passkeys-register/`, { waitUntil: "networkidle" });
 await page.waitForTimeout(400);
 await page.click('button:has-text("Create Passkey")');
-await page.waitForSelector(".alert-success, .alert-danger", { timeout: 8000 });
+// "Starting…" and "Saving…" come first, in the same box: wait for how it ends
+await page
+  .waitForFunction(() => { const t = document.querySelector(".alert-success, .alert-danger")?.textContent.trim(); return t && !t.endsWith("…"); }, null, { timeout: 15000 })
+  .catch(() => {});
 const regMsg = (await page.textContent(".alert-success, .alert-danger")).trim();
 console.log("register:", regMsg);
 if (!/created successfully/i.test(regMsg)) fail("registration did not succeed");
