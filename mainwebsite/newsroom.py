@@ -11,6 +11,11 @@ The Mac pushes; this site only stores and serves. Nothing here can reach the Mac
                                         carries any command the owner has given.
 * ``/projects/video-factory/command``   the owner's buttons: publish the queue, pause,
                                         resume. Passkey session + owner account + CSRF.
+* ``/projects/video-factory/analytics/``      how every video does on every platform
+                                              (public). The Mac sends it with a snapshot
+                                              only when the numbers change.
+* ``/projects/video-factory/analytics/data``  what that page reads. The owner also gets
+                                              what each video cost.
 
 Storage is two small JSON files on the server's disk (``NEWSROOM_DIR``), not the
 database: there is nothing worth keeping across a restart, because the Mac sends the
@@ -123,6 +128,7 @@ def page(request):
     config = {
         "state": reverse("mainwebsite:newsroom_state"),
         "command": reverse("mainwebsite:newsroom_command"),
+        "analytics": reverse("mainwebsite:newsroom_analytics"),
         "csrf": get_token(
             request
         ),  # the CSRF cookie is HttpOnly, so the page gets it here
@@ -202,6 +208,20 @@ def ingest(request):
                 "received": now,
             },
         )
+        analytics = data.get("analytics")
+        if (
+            isinstance(analytics, dict)
+            and isinstance(analytics.get("open"), dict)
+            and isinstance(analytics.get("owner"), dict)
+        ):
+            _write(
+                "analytics.json",
+                {
+                    "open": analytics["open"],
+                    "owner": analytics["owner"],
+                    "received": now,
+                },
+            )
         commands = _read("commands.json", [])
         acks = {a.get("id"): a for a in data.get("acks") or [] if isinstance(a, dict)}
         for c in commands:
@@ -221,6 +241,35 @@ def ingest(request):
                 give.append(g)
         _write("commands.json", commands[-20:])
     return JsonResponse({"commands": give})
+
+
+@require_GET
+def analytics_page(request):
+    config = {
+        "data": reverse("mainwebsite:newsroom_analytics_data"),
+        "newsroom": reverse("mainwebsite:newsroom"),
+    }
+    return render(
+        request,
+        "newsroom_analytics.html",
+        {"analytics_config": config, "owner": is_owner(request)},
+    )
+
+
+@never_cache
+@require_GET
+def analytics_data(request):
+    request.newsroom_poll = True  # like the newsroom's polling, not activity
+    saved = _read("analytics.json", None)
+    if not saved:
+        return HttpResponse(status=204)
+    out = {
+        "open": saved.get("open", {}),
+        "age": max(0, round(time.time() - saved.get("received", 0))),
+    }
+    if is_owner(request):
+        out["owner"] = saved.get("owner", {})  # what each video cost: never public
+    return JsonResponse(out)
 
 
 @require_POST

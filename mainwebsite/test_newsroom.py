@@ -265,3 +265,62 @@ class NewsroomTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "newsroom/newsroom.js")
         self.assertContains(r, "newsroom-config")
+
+    def test_analytics_are_public_but_costs_are_the_owners(self):
+        url = reverse("mainwebsite:newsroom_analytics_data")
+        self.assertEqual(self.client.get(url).status_code, 204)
+        analytics = {
+            "open": {
+                "videos": [
+                    {
+                        "slug": "hat-day",
+                        "service": "tiktok",
+                        "points": [[24, 5, 1, 0, 0, 20]],
+                    }
+                ],
+                "growth": [],
+            },
+            "owner": {"costs": {"hat-day": {"usd": 1.23, "drafts": 4}}},
+        }
+        self.push(snapshot(analytics=analytics))
+        public = self.client.get(url).json()
+        self.assertEqual(public["open"]["videos"][0]["slug"], "hat-day")
+        self.assertNotIn("owner", public)
+        self.assertNotIn("1.23", json.dumps(public))
+        mine = self.owner_client().get(url).json()
+        self.assertEqual(mine["owner"]["costs"]["hat-day"]["usd"], 1.23)
+        # a snapshot without analytics keeps the last ones
+        self.push(snapshot())
+        self.assertEqual(
+            self.client.get(url).json()["open"]["videos"][0]["slug"], "hat-day"
+        )
+
+    def test_analytics_of_the_wrong_shape_are_ignored(self):
+        self.push(snapshot(analytics={"open": "nope", "owner": {}}))
+        self.assertEqual(
+            self.client.get(reverse("mainwebsite:newsroom_analytics_data")).status_code,
+            204,
+        )
+
+    def test_unsigned_analytics_are_refused(self):
+        body = snapshot(analytics={"open": {"videos": []}, "owner": {}})
+        r = self.push(
+            body,
+            HTTP_X_NEWSROOM_TIME=str(int(time.time())),
+            HTTP_X_NEWSROOM_SIGNATURE="bad",
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(
+            self.client.get(reverse("mainwebsite:newsroom_analytics_data")).status_code,
+            204,
+        )
+
+    def test_the_analytics_page_loads_for_everyone(self):
+        r = Client().get(reverse("mainwebsite:newsroom_analytics"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "newsroom/analytics.js")
+        self.assertContains(r, "analytics-config")
+        self.assertContains(
+            Client().get(reverse("mainwebsite:newsroom")),
+            reverse("mainwebsite:newsroom_analytics"),
+        )

@@ -1,0 +1,17 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Almost Plausible · Analytics · Tilo Garcia</title>
+<meta name="description" content="How every video made by the Almost Plausible AI newsroom does on TikTok, Instagram and YouTube, and what the good ones have in common.">
+<meta name="theme-color" content="#050A1A">
+<link rel="stylesheet" href="{% static 'newsroom/analytics.css' %}">
+{# Built from the video-factory repo (newsroom/), with: npx tsx newsroom/build.ts <this site>/mainwebsite/static/newsroom #}
+{{ analytics_config|json_script:"analytics-config" }}
+<script>window.ANALYTICS = JSON.parse(document.getElementById("analytics-config").textContent);</script>
+</head>
+<body>
+<script type="module" src="{% static 'newsroom/analytics.js' %}"></script>
+</body>
+</html>
