@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 
 const LOOKS = {
   home: "/", resume: "/resume/", login: "/login/", vault: "/vault/", url_shortener: "/url_shortener/",
-  translator: "/translator/", personal_ai: "/personal-ai/", graduation: "/graduation/", cadence: "/cadence/", not_found: "/this-page-does-not-exist/",
+  translator: "/translator/", graduation: "/graduation/", cadence: "/cadence/", not_found: "/this-page-does-not-exist/",
 };
 const DARK = ["home", "resume", "login"];
 
