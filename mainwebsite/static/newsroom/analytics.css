@@ -44,10 +44,10 @@ h2 { font: 400 20px/1.1 Anton; letter-spacing: .03em; text-transform: uppercase;
 .chart .hit { fill: transparent; cursor: crosshair; }
 .chart .bar { fill: var(--c); } .chart g.on .bar { filter: brightness(1.25); } .chart g .hit { cursor: default; }
 .chart .median { stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.bars { display: grid; gap: 8px; margin-top: 6px; }
+.bars { display: grid; gap: 8px; margin-top: 6px; } .bars h3 { font: 700 13px/1 Barlow; color: var(--dim); margin-top: 8px; }
 .hrow { display: grid; grid-template-columns: minmax(90px, 160px) 1fr 52px 72px; align-items: center; gap: 12px; font-size: 15px; }
 .hrow .k { text-transform: capitalize; } .hrow .v { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; } .hrow .n { color: var(--dim); font-size: 13px; }
-.hrow .track { height: 14px; background: #101C3E; } .hrow .track i { display: block; height: 100%; background: var(--tiktok); border-radius: 0 4px 4px 0; min-width: 2px; }
+.hrow .track { height: 14px; background: #101C3E; } .hrow .track i { display: block; height: 100%; background: var(--c, var(--tiktok)); border-radius: 0 4px 4px 0; min-width: 2px; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }

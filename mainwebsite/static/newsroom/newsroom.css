@@ -45,6 +45,13 @@ canvas#room { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .row .v { color: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .row.stage-rejected .v { color: #FF7A73; } .row.stage-ready .v, .row.stage-scheduled .v { color: #7CF0B0; }
 .empty { color: var(--dim); font-style: italic; }
+/* which video goes to which platform. The colors are the analytics page's */
+:root { --tiktok: #338ced; --instagram: #e76624; --youtube: #00a888; }
+.s-tiktok { --c: var(--tiktok); } .s-instagram { --c: var(--instagram); } .s-youtube { --c: var(--youtube); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; background: var(--c); }
+#queue .row.post { flex-direction: column; align-items: stretch; gap: 4px; }
+.to { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #B9C4E2; }
+.ons { display: flex; gap: 12px; margin-top: 3px; } .on { font-size: 12px; font-weight: 500; color: #B9C4E2; text-decoration: none; } a.on:hover { text-decoration: underline; }
 
 /* the lower third and the crawl */
 #lower { left: 26px; right: 382px; bottom: 58px; display: flex; flex-direction: column; align-items: flex-start; filter: drop-shadow(0 10px 24px rgba(0,0,0,.5)); }
