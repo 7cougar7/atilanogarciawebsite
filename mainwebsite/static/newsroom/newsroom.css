@@ -169,3 +169,7 @@ body.remote:not(.owner) #clock .spend, body.remote:not(.owner) #pub, body.remote
   #stats th, #stats td { padding: 7px 8px; font-size: 14px; }
 }
 
+
+/* when the page was last updated, and the Handyman's card */
+#updated { color: var(--dim); font: 700 13px/1.3 Barlow, sans-serif; letter-spacing: .04em; min-height: 17px; font-variant-numeric: tabular-nums; }
+.row.hm { align-items: flex-start; gap: 12px; } .row.hm .k { white-space: normal; text-transform: none; } .row.hm .v { flex: none; } .row.hm.m-looking, .row.hm.m-repairing { box-shadow: inset 3px 0 #FFC62E; } .row.hm.m-told { box-shadow: inset 3px 0 #E5322D; }
