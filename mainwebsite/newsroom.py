@@ -10,7 +10,8 @@ The Mac pushes; this site only stores and serves. Nothing here can reach the Mac
                                         HMAC-SHA256 under ``NEWSROOM_KEY``. The answer
                                         carries any command the owner has given.
 * ``/projects/video-factory/command``   the owner's buttons: publish the queue, pause,
-                                        resume. Passkey session + owner account + CSRF.
+                                        resume, and answers to the Handyman's questions.
+                                        Passkey session + owner account + CSRF.
 * ``/projects/video-factory/analytics/``      how every video does on every platform
                                               (public). The Mac sends it with a snapshot
                                               only when the numbers change.
@@ -43,7 +44,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-ACTIONS = ("publish-now", "pause", "resume")
+ACTIONS = ("publish-now", "pause", "resume", "answer")
+CHOICES = ("yes", "again", "close")  # what the Handyman's questions can offer
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")  # how the factory names a video
 MAX_BODY = 512 * 1024  # a snapshot is a few tens of KB
 CLOCK_SKEW = 300  # seconds a signed request may be early or late
@@ -236,8 +238,9 @@ def ingest(request):
             if not c.get("taken") and now - c["at"] <= COMMAND_TTL:
                 c["taken"] = now
                 g = {"id": c["id"], "action": c["action"], "age": round(now - c["at"])}
-                if c.get("slug"):
-                    g["slug"] = c["slug"]
+                for k in ("slug", "issue", "choice"):
+                    if c.get(k):
+                        g[k] = c[k]
                 give.append(g)
         _write("commands.json", commands[-20:])
     return JsonResponse({"commands": give})
@@ -272,6 +275,21 @@ def analytics_data(request):
     return JsonResponse(out)
 
 
+def _open_question(issue, choice):
+    """Whether the Mac last said this question is open and offers this choice. The Mac
+    checks again before it does anything."""
+    if not isinstance(issue, str) or choice not in CHOICES:
+        return False
+    mine = (_read("snapshot.json", None) or {}).get("owner", {}).get("handyman") or {}
+    return any(
+        i.get("id") == issue
+        and choice in (i.get("options") or [])
+        and not i.get("answer")
+        for i in mine.get("issues") or []
+        if isinstance(i, dict)
+    )
+
+
 @require_POST
 def command(request):
     if not is_owner(request):
@@ -281,10 +299,13 @@ def command(request):
     try:
         body = json.loads(request.body or b"{}")
         action, slug = body.get("action"), body.get("slug")
+        issue, choice = body.get("issue"), body.get("choice")
     except (ValueError, AttributeError):
-        action, slug = None, None
+        action, slug, issue, choice = None, None, None, None
     if action not in ACTIONS:
         return JsonResponse({"error": "Not something the newsroom can do"}, status=400)
+    if action == "answer" and not _open_question(issue, choice):
+        return JsonResponse({"error": "That is already settled"}, status=400)
     if slug is not None:
         # Publishing one video: it must be one the Mac last said is waiting in Buffer.
         # The Mac checks again before it does anything.
@@ -315,6 +336,8 @@ def command(request):
         c = {"id": cid, "action": action, "at": now, "by": request.user.get_username()}
         if slug is not None:
             c["slug"] = slug
+        if action == "answer":
+            c["issue"], c["choice"] = issue, choice
         commands.append(c)
         _write("commands.json", commands[-20:])
     return JsonResponse({"id": cid}, status=202)
