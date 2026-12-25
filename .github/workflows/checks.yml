@@ -213,6 +213,9 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           echo "style=$STYLE django=$DJANGO browser=$BROWSER dependencies=$DEPENDENCIES"
-          [ "$STYLE" = success ] && [ "$DJANGO" = success ] && [ "$BROWSER" = success ]
+          # One line each: in "a && b && c" a failure of a or b does not stop the script
+          [ "$STYLE" = success ]
+          [ "$DJANGO" = success ]
+          [ "$BROWSER" = success ]
           # The dependency check only exists on pull requests
           [ "$DEPENDENCIES" = success ] || { [ "$EVENT" != pull_request ] && [ "$DEPENDENCIES" = skipped ]; }
