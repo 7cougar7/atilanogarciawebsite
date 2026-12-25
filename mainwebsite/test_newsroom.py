@@ -223,6 +223,53 @@ class NewsroomTests(TestCase):
             [(cid, "publish-now", "tall-order")],
         )
 
+    def test_the_owner_can_answer_an_open_question(self):
+        question = {"id": "0123456789", "line": "secret", "options": ["yes", "close"]}
+        self.push(
+            snapshot(
+                open={"state": {}, "events": [], "board": {"handyman": {"needs": True}}},
+                owner={"usdToday": 1, "cap": 5, "handyman": {"issues": [question]}},
+            )
+        )
+        public = self.client.get(self.state)
+        self.assertNotContains(public, "secret")
+        self.assertTrue(public.json()["open"]["board"]["handyman"]["needs"])
+
+        yes = {"action": "answer", "issue": "0123456789", "choice": "yes"}
+        self.assertEqual(
+            self.client.post(
+                self.command, json.dumps(yes), content_type="application/json"
+            ).status_code,
+            403,
+        )
+        c = self.owner_client()
+        self.assertContains(c.get(self.state), "secret")
+
+        def ask(body):
+            return c.post(
+                self.command,
+                json.dumps(body),
+                content_type="application/json",
+                **self._csrf(c),
+            )
+
+        for bad in (
+            {**yes, "issue": "9999999999"},
+            {**yes, "issue": ["0123456789"]},
+            {**yes, "choice": "again"},
+            {**yes, "choice": "rm -rf"},
+            {**yes, "choice": ["yes"]},
+            {**yes, "slug": "tall-order"},
+            {"action": "answer"},
+        ):
+            self.assertEqual(ask(bad).status_code, 400, bad)
+        cid = ask(yes).json()["id"]
+        given = self.push().json()["commands"]
+        self.assertEqual(
+            [(x["id"], x["action"], x["issue"], x["choice"]) for x in given],
+            [(cid, "answer", "0123456789", "yes")],
+        )
+
     def test_stale_commands_are_never_given(self):
         from mainwebsite import newsroom
 
