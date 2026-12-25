@@ -227,7 +227,11 @@ class NewsroomTests(TestCase):
         question = {"id": "0123456789", "line": "secret", "options": ["yes", "close"]}
         self.push(
             snapshot(
-                open={"state": {}, "events": [], "board": {"handyman": {"needs": True}}},
+                open={
+                    "state": {},
+                    "events": [],
+                    "board": {"handyman": {"needs": True}},
+                },
                 owner={"usdToday": 1, "cap": 5, "handyman": {"issues": [question]}},
             )
         )
