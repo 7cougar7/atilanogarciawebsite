@@ -275,6 +275,16 @@ def analytics_data(request):
     return JsonResponse(out)
 
 
+@never_cache
+@require_GET
+def report_data(request):
+    request.newsroom_poll = True  # like the newsroom's polling, not activity
+    snap, numbers = _read("snapshot.json", None), _read("analytics.json", None)
+    if not snap or not numbers:  # just restarted: the factory sends both again soon
+        return JsonResponse({"error": "No numbers yet. Try again soon"}, status=503)
+    return JsonResponse(report(snap, numbers, time.time()))
+
+
 def _open_question(issue, choice):
     """Whether the Mac last said this question is open and offers this choice. The Mac
     checks again before it does anything."""

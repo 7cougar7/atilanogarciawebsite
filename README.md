@@ -92,6 +92,7 @@ This application implements enterprise-grade security controls to protect agains
 - `NEWSROOM_KEY`: the shared signing key, the same as `data/newsroom.key` on the Mac. Unset means nothing is accepted.
 - `NEWSROOM_OWNERS`: optional, comma-separated usernames that count as owners besides superusers.
 - State lives in two small JSON files under `NEWSROOM_DIR` (default: the temp folder), not the database, so there is no migration. A restart loses nothing that matters: the Mac sends everything again within seconds.
+- `/projects/video-factory/report` is plain JSON for a reader that can only open an address: whether the factory runs, every film's latest numbers per platform, daily totals and what goes out next. It holds only what the public newsroom already shows (`mainwebsite/newsroom_report.py`).
 - The files in `mainwebsite/static/newsroom/` are built in the video-factory repo (`newsroom/build.ts`). Don't edit them here.
 
 ## Configuration
