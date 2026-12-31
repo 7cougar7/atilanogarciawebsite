@@ -23,6 +23,8 @@ NOTES = [
     "null means the platform has not given that number, which is not the same as 0.",
     "TikTok often reports 0 views for a video's first hours.",
     "YouTube's shares and watch time come 2 to 3 days late.",
+    "The Analyst predicts how a film will do before its numbers are in. Until it has "
+    "been right often enough its learnings are early guesses, and nobody acts on them.",
     "views_at_48h is the fair way to compare videos of different ages.",
 ]
 
@@ -109,6 +111,25 @@ def _totals(videos, until=None):
     return out
 
 
+def _analyst(notes):
+    """How well the Analyst predicts, and what it thinks makes a film do well."""
+    if not isinstance(notes, dict):
+        return None
+    return {
+        "stage": notes.get("stage"),
+        "films_called_right": notes.get("right"),
+        "films_called": notes.get("of"),
+        "films_needed_before_it_advises": notes.get("needed"),
+        "predictions_open": notes.get("open"),
+        "learned": [
+            {"claim": c.get("claim"), "films": c.get("films")}
+            for c in notes.get("learned") or []
+        ],
+        "wants_to_try_next": notes.get("tryNext"),
+        "written_at": _iso(_time(notes.get("at"))),
+    }
+
+
 def _coming(board):
     rows = [{**q, "service": "tiktok"} for q in board.get("queue") or []]
     rows += board.get("going") or []
@@ -161,6 +182,7 @@ def report(snapshot, analytics, now):
         "notes": NOTES,
         "totals": _totals(videos),
         "coming_up": _coming(board),
+        "analyst": _analyst(numbers.get("analyst")),
         "daily_totals": daily,
         "films_in_all": len(films),
         "films": films[:FILMS],

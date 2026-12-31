@@ -3,6 +3,7 @@ import hmac
 import json
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, override_settings
@@ -410,7 +411,20 @@ class NewsroomTests(TestCase):
             snapshot(
                 open={"state": {"doing": "Resting"}, "events": [], "board": board},
                 analytics={
-                    "open": {"videos": videos, "checkedAt": self._iso(hours=1)},
+                    "open": {
+                        "videos": videos,
+                        "checkedAt": self._iso(hours=1),
+                        "analyst": {
+                            "stage": "watching",
+                            "right": 2,
+                            "of": 3,
+                            "needed": 8,
+                            "open": 4,
+                            "learned": [{"claim": "Hats help", "films": ["hat-day"]}],
+                            "tryNext": "A bigger hat",
+                            "secretNote": "keep out",
+                        },
+                    },
                     "owner": {"costs": {"hat-day": {"usd": 1.23, "drafts": 4}}},
                 },
             )
@@ -434,6 +448,9 @@ class NewsroomTests(TestCase):
         self.assertEqual(
             [c["platform"] for c in r["coming_up"]], ["instagram", "tiktok"]
         )
+        self.assertEqual(r["analyst"]["films_called_right"], 2)
+        self.assertEqual(r["analyst"]["learned"][0]["claim"], "Hats help")
+        self.assertEqual(r["analyst"]["wants_to_try_next"], "A bigger hat")
         days = [d["tiktok"]["views"] for d in r["daily_totals"]]
         self.assertEqual((days[0], days[-3], days[-1]), (0, 5, 9))
 
@@ -447,5 +464,5 @@ class NewsroomTests(TestCase):
         self._push_for_report()
         for c in (self.client, self.owner_client()):
             text = c.get(reverse("mainwebsite:newsroom_report")).content.decode()
-            for word in ("usd", "1.23", "1.25", "secret", "handyman", "needs", "cap\""):
+            for word in ("usd", "1.23", "1.25", "secret", "handyman", "needs", 'cap"'):
                 self.assertNotIn(word, text)
