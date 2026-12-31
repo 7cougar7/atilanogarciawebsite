@@ -17,6 +17,9 @@ The Mac pushes; this site only stores and serves. Nothing here can reach the Mac
                                               only when the numbers change.
 * ``/projects/video-factory/analytics/data``  what that page reads. The owner also gets
                                               what each video cost.
+* ``/projects/video-factory/report``    the same public numbers summed up in one plain
+                                        JSON page, for a reader that cannot run scripts
+                                        (see newsroom_report.py). The same for everyone.
 
 Storage is two small JSON files on the server's disk (``NEWSROOM_DIR``), not the
 database: there is nothing worth keeping across a restart, because the Mac sends the
@@ -43,6 +46,8 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
+
+from .newsroom_report import report
 
 ACTIONS = ("publish-now", "pause", "resume", "answer")
 CHOICES = ("yes", "again", "close")  # what the Handyman's questions can offer
@@ -273,6 +278,16 @@ def analytics_data(request):
     if is_owner(request):
         out["owner"] = saved.get("owner", {})  # what each video cost: never public
     return JsonResponse(out)
+
+
+@never_cache
+@require_GET
+def report_data(request):
+    request.newsroom_poll = True  # like the newsroom's polling, not activity
+    snap, numbers = _read("snapshot.json", None), _read("analytics.json", None)
+    if not snap or not numbers:  # just restarted: the factory sends both again soon
+        return JsonResponse({"error": "No numbers yet. Try again soon"}, status=503)
+    return JsonResponse(report(snap, numbers, time.time()))
 
 
 def _open_question(issue, choice):

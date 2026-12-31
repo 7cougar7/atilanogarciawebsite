@@ -89,6 +89,7 @@ urlpatterns = [
         newsroom.analytics_data,
         name="newsroom_analytics_data",
     ),
+    path("projects/video-factory/report", newsroom.report_data, name="newsroom_report"),
     path("passkeys-register/", views.passkey_register, name="passkey_register"),
     # Custom Passkey URLs
     path(

@@ -3,6 +3,7 @@ import hmac
 import json
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, override_settings
@@ -375,3 +376,93 @@ class NewsroomTests(TestCase):
             Client().get(reverse("mainwebsite:newsroom")),
             reverse("mainwebsite:newsroom_analytics"),
         )
+
+    def _iso(self, **ago):
+        t = datetime.now(timezone.utc) - timedelta(**ago)
+        return t.isoformat().replace("+00:00", "Z")
+
+    def _push_for_report(self, paused=False):
+        def video(slug, service, days, points, lacks=()):
+            return {
+                "slug": slug,
+                "service": service,
+                "title": "A hat",
+                "at": self._iso(days=days),
+                "points": points,
+                "lacks": list(lacks),
+                "secretField": "keep out",
+            }
+
+        videos = [
+            video("hat-day", "tiktok", 5, [[24, 5, 1, 0, 0, 20], [96, 9, 2, 1, 1, 21]]),
+            video("hat-day", "youtube", 4, [[24, 50, 3, 0, 0, 0]], ["shares"]),
+            video("new-hat", "tiktok", 0, []),
+        ]
+        board = {
+            "syncedAt": self._iso(minutes=5),
+            "paused": paused,
+            "queue": [{"slug": "late-hat", "dueAt": self._iso(days=-2)}],
+            "going": [
+                {"slug": "hat-day", "service": "instagram", "dueAt": self._iso(days=-1)}
+            ],
+            "handyman": {"mood": "waiting", "needs": True},
+        }
+        self.push(
+            snapshot(
+                open={"state": {"doing": "Resting"}, "events": [], "board": board},
+                analytics={
+                    "open": {
+                        "videos": videos,
+                        "checkedAt": self._iso(hours=1),
+                        "analyst": {
+                            "stage": "watching",
+                            "right": 2,
+                            "of": 3,
+                            "needed": 8,
+                            "open": 4,
+                            "learned": [{"claim": "Hats help", "films": ["hat-day"]}],
+                            "tryNext": "A bigger hat",
+                            "secretNote": "keep out",
+                        },
+                    },
+                    "owner": {"costs": {"hat-day": {"usd": 1.23, "drafts": 4}}},
+                },
+            )
+        )
+
+    def test_the_report_sums_up_the_public_numbers(self):
+        url = reverse("mainwebsite:newsroom_report")
+        self.assertEqual(self.client.get(url).status_code, 503)
+        self._push_for_report()
+        r = self.client.get(url).json()
+        self.assertTrue(r["factory"]["running"])
+        self.assertEqual(r["totals"]["tiktok"]["views"], 9)
+        self.assertEqual(r["totals"]["youtube"]["views"], 50)
+        self.assertEqual([f["name"] for f in r["films"]], ["new-hat", "hat-day"])
+        hat = r["films"][1]["platforms"]
+        self.assertEqual(hat["tiktok"]["views_at_48h"], 5)
+        self.assertEqual(hat["tiktok"]["shares"], 1)
+        self.assertIsNone(hat["youtube"]["shares"])
+        self.assertIsNone(hat["youtube"]["views_at_48h"])
+        self.assertIsNone(r["films"][0]["platforms"]["tiktok"]["views"])
+        self.assertEqual(
+            [c["platform"] for c in r["coming_up"]], ["instagram", "tiktok"]
+        )
+        self.assertEqual(r["analyst"]["films_called_right"], 2)
+        self.assertEqual(r["analyst"]["learned"][0]["claim"], "Hats help")
+        self.assertEqual(r["analyst"]["wants_to_try_next"], "A bigger hat")
+        days = [d["tiktok"]["views"] for d in r["daily_totals"]]
+        self.assertEqual((days[0], days[-3], days[-1]), (0, 5, 9))
+
+    def test_the_report_says_when_the_factory_is_paused(self):
+        self._push_for_report(paused=True)
+        r = self.client.get(reverse("mainwebsite:newsroom_report")).json()
+        self.assertFalse(r["factory"]["running"])
+        self.assertTrue(r["factory"]["paused"])
+
+    def test_the_report_holds_nothing_private_even_for_the_owner(self):
+        self._push_for_report()
+        for c in (self.client, self.owner_client()):
+            text = c.get(reverse("mainwebsite:newsroom_report")).content.decode()
+            for word in ("usd", "1.23", "1.25", "secret", "handyman", "needs", 'cap"'):
+                self.assertNotIn(word, text)
